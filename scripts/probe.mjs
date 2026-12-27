@@ -46,7 +46,7 @@ ok('有 key 的服务给出 env 与申请地址',
   providers.every((p) => p.invalid !== undefined || p.key?.required === false || (typeof p.key?.env === 'string' && p.key.env !== '' && typeof p.key?.signup === 'string')));
 
 section('[4] 能力覆盖');
-for (const cap of ['search', 'extract', 'llm', 'vision', 'image']) {
+for (const cap of CAPABILITIES) {
   const n = providers.filter((p) => p.invalid === undefined && p.capabilities.includes(cap)).length;
   ok('能力 ' + cap + ' 有 provider', n > 0, n + ' 家');
 }

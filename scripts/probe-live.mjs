@@ -1,7 +1,7 @@
 // probe-live.mjs —— 联网检查：只有手动运行才会发请求，会消耗少量免费额度。
 // 用法：
 //   node scripts/probe-live.mjs          只做零成本校验：读 /usage、列模型、检查配置
-//   node scripts/probe-live.mjs --calls  额外实调 search / extract / llm，各用 1 份额度
+//   node scripts/probe-live.mjs --calls  额外实调 search / extract / llm / embed，各用 1 份额度
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +62,8 @@ if (CALLS) {
   ok('extract', extract.ok === true, extract.ok ? extract.provider + ' ' + (extract.data.pages?.[0]?.text?.length ?? 0) + ' 字' : String(extract.error));
   const llm = await invoke('llm', { prompt: '只回两个字：收到' });
   ok('llm', llm.ok === true, llm.ok ? llm.provider + ' ' + String(llm.data.text ?? '').slice(0, 12) : String(llm.error));
+  const embed = await invoke('embed', { input: 'free-tier ping' });
+  ok('embed', embed.ok === true, embed.ok ? embed.provider + ' ' + embed.data.dimensions + ' 维' : String(embed.error));
   const month = readUsage().months[monthKey()] ?? {};
   ok('记账写入本月', Object.keys(month).length > 0, Object.keys(month).join(','));
 } else {

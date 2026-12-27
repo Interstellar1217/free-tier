@@ -104,6 +104,7 @@ async function callCapability(capability, args) {
   if (capability === 'extract') input = { url: args[0] };
   else if (capability === 'search') input = { query: args.join(' '), max: 5 };
   else if (capability === 'image') input = { prompt: args.join(' ') };
+  else if (capability === 'embed') input = { input: args.join(' ') };
   else input = { prompt: args.join(' ') };
   if (args.length === 0) { console.error('缺少入参'); process.exitCode = 1; return; }
   const out = await invoke(capability, input);
@@ -121,6 +122,10 @@ async function callCapability(capability, args) {
     out.data.pages.forEach((p) => console.log(p.title + '  ' + p.url + '\n' + cut(p.text, 500) + '\n'));
   } else if (Array.isArray(out.data.images)) {
     out.data.images.forEach((img, i) => console.log('图 ' + (i + 1) + '  ' + img.mime + '  ' + img.bytes + 'B  base64 ' + img.base64.length + ' 字符'));
+  } else if (Array.isArray(out.data.vectors)) {
+    const dims = out.data.dimensions ?? out.data.vectors[0]?.length ?? 0;
+    console.log('向量 ' + out.data.vectors.length + ' 条，维度 ' + dims + '，模型 ' + (out.data.model ?? ''));
+    out.data.vectors.forEach((v, i) => console.log((i + 1) + '. [' + v.slice(0, 6).map((n) => Number(n).toFixed(4)).join(', ') + (v.length > 6 ? ', …]' : ']')));
   } else if (typeof out.data.text === 'string') {
     console.log(out.data.text);
   } else {

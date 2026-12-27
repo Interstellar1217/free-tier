@@ -17,9 +17,11 @@
 | `llm` | 文本生成 | dashscope、zhipu、gemini、groq、openrouter |
 | `vision` | 图片理解 | dashscope、zhipu、gemini |
 | `image` | 文生图 | pollinations |
-| `embed` | 向量 | 暂无 |
+| `embed` | 向量 | dashscope、gemini、zhipu |
 
 provider 的免费档、限速与 key 变量以 `providers/<id>.mjs` 的 `meta` 为准，清单见 [docs/catalog.md](docs/catalog.md)。
+
+`embed` 入参为 `{ input: '文本' | ['文本1', '文本2'], model?, dimensions? }`，`dimensions` 在 dashscope 与 gemini 生效。返回 `{ vectors: number[][], dimensions, model, usage }`，按调用次数计 1 份成本。
 
 ## 快速开始
 
@@ -32,6 +34,7 @@ node cli.mjs probe           # 零成本校验已配置的服务
 node cli.mjs search "关键词"
 node cli.mjs extract https://example.com
 node cli.mjs llm "用一句话解释幂等"
+node cli.mjs embed "统一向量接口"
 node cli.mjs usage           # 本月本地记账
 node cli.mjs status --no-remote   # 只看本地状态，不发联网请求
 ```
@@ -126,7 +129,7 @@ if (out.ok) {
 npm test             # 离线回归，不联网、不读真实 key
 npm run scan         # 隐私与密钥扫描
 npm run test:live    # 零成本联网检查，需手动运行
-node scripts/probe-live.mjs --calls   # 实调 search / extract / llm，消耗少量额度
+node scripts/probe-live.mjs --calls   # 实调 search / extract / llm / embed，消耗少量额度
 ```
 
 ## 许可

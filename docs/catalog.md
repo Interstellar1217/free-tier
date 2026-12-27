@@ -8,13 +8,13 @@
 | id | 能力 | 免费档 | key | 国内直连 |
 |---|---|---|---|---|
 | `tavily` | 搜索、正文抽取 | 1000 credits/月，`/usage` 可读真值 | `TAVILY_API_KEY` | 是 |
-| `dashscope` | LLM、看图 | 新账号赠额度；qwen-flash 约 0.00015 元/千 token | `DASHSCOPE_API_KEY` | 是 |
-| `zhipu` | LLM、看图 | GLM-4-Flash 免费，有限速 | `ZHIPU_API_KEY` | 是 |
+| `dashscope` | LLM、看图、向量 | 新账号赠额度；qwen-flash 约 0.00015 元/千 token | `DASHSCOPE_API_KEY` | 是 |
+| `zhipu` | LLM、看图、向量 | GLM-4-Flash 免费，有限速 | `ZHIPU_API_KEY` | 是 |
 | `pollinations` | 生图 | 匿名免费，约 1 次/5 秒 | 可选 `POLLINATIONS_TOKEN` | 是 |
 | `jina-reader` | 正文抽取 | 无 key 20 RPM，免费 key 200 RPM | 可选 `JINA_API_KEY` | 否 |
 | `duckduckgo` | 搜索 | 无官方 API，HTML 端点免费 | 无需 | 否 |
 | `wikipedia` | 搜索 | 完全免费 | 无需 | 否 |
-| `gemini` | LLM、看图 | Flash 类约 10–15 RPM、250–1500 RPD | `GEMINI_API_KEY` | 否 |
+| `gemini` | LLM、看图、向量 | Flash 类约 10–15 RPM、250–1500 RPD | `GEMINI_API_KEY` | 否 |
 | `groq` | LLM | 按模型限 RPM/RPD，无月度 credit | `GROQ_API_KEY` | 否 |
 | `openrouter` | LLM | `:free` 模型约 20 RPM、50 次/天 | `OPENROUTER_API_KEY` | 否 |
 

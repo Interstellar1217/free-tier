@@ -5,11 +5,11 @@ export const meta = {
   vendor: 'Google',
   homepage: 'https://aistudio.google.com/apikey',
   docs: 'https://ai.google.dev/gemini-api/docs/rate-limits',
-  capabilities: ['llm', 'vision'],
+  capabilities: ['llm', 'vision', 'embed'],
   free: { amount: null, unit: 'request', period: 'day', note: 'Flash 类免费档约 10–15 RPM、250–1500 RPD，按模型浮动' },
   key: { env: 'GEMINI_API_KEY', required: true, signup: 'https://aistudio.google.com/apikey' },
   limits: { rpm: 10, timeoutMs: 45000 },
-  cost: { llm: 1, vision: 1 },
+  cost: { llm: 1, vision: 1, embed: 1 },
   priority: 75,
   region: 'blocked-cn',
 };
@@ -26,8 +26,15 @@ function parts(input) {
   return out;
 }
 
+function textsOf(value) {
+  if (typeof value === 'string') return value.trim() === '' ? [] : [value];
+  if (Array.isArray(value)) return value.map((v) => String(v ?? '')).filter((v) => v.trim() !== '');
+  return [];
+}
+
 export async function call(action, input, ctx) {
-  if (action !== 'llm' && action !== 'vision') throw Object.assign(new Error('gemini 只支持 llm/vision'), { kind: 'BAD' });
+  if (action === 'embed') return embed(input, ctx);
+  if (action !== 'llm' && action !== 'vision') throw Object.assign(new Error('gemini 只支持 llm/vision/embed'), { kind: 'BAD' });
   const model = String(input?.model ?? 'gemini-2.0-flash');
   const body = {
     contents: [{ role: 'user', parts: parts(input) }],
@@ -43,6 +50,26 @@ export async function call(action, input, ctx) {
   const b = JSON.parse(resp.text);
   const text = (b.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
   return { cost: 1, text, model, usage: b.usageMetadata ?? null };
+}
+
+async function embed(input, ctx) {
+  const texts = textsOf(input?.input);
+  if (texts.length === 0) throw Object.assign(new Error('gemini embed 需要 input 文本'), { kind: 'BAD' });
+  const model = String(input?.model ?? 'gemini-embedding-001');
+  const requests = texts.map((text) => {
+    const req = { model: 'models/' + model, content: { parts: [{ text }] } };
+    if (Number.isFinite(input?.dimensions)) req.outputDimensionality = Number(input.dimensions);
+    return req;
+  });
+  const resp = await ctx.request(BASE + '/models/' + model + ':batchEmbedContents', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': ctx.key },
+    body: JSON.stringify({ requests }),
+  });
+  if (resp.kind !== 'OK') throw Object.assign(new Error('gemini ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
+  const b = JSON.parse(resp.text);
+  const vectors = (b.embeddings ?? []).map((e) => e.values ?? []);
+  return { cost: 1, vectors, dimensions: vectors[0]?.length ?? 0, model, usage: null };
 }
 
 // 零成本：列模型验证 key

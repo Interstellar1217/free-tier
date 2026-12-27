@@ -17,9 +17,11 @@ Treat the free tiers of multiple services as one schedulable quota pool: one plu
 | `llm` | Text generation | dashscope, zhipu, gemini, groq, openrouter |
 | `vision` | Image understanding | dashscope, zhipu, gemini |
 | `image` | Text to image | pollinations |
-| `embed` | Embeddings | none yet |
+| `embed` | Embeddings | dashscope, gemini, zhipu |
 
 Free-tier limits, rate limits and key variables are declared in the `meta` object of each `providers/<id>.mjs`. See [docs/catalog.md](docs/catalog.md) for a Chinese snapshot of quotas.
+
+`embed` takes `{ input: 'text' | ['text one', 'text two'], model?, dimensions? }`; `dimensions` applies to dashscope and gemini. It returns `{ vectors: number[][], dimensions, model, usage }` and costs one unit per call.
 
 ## Quick start
 
@@ -32,6 +34,7 @@ node cli.mjs probe           # zero-cost check of configured providers
 node cli.mjs search "keyword"
 node cli.mjs extract https://example.com
 node cli.mjs llm "Explain idempotency in one sentence"
+node cli.mjs embed "one vector interface"
 node cli.mjs usage           # local accounting for this month
 node cli.mjs status --no-remote   # local state only, no network requests
 ```
@@ -126,7 +129,7 @@ In `status` output, values prefixed with `~` are local estimates; values without
 npm test             # offline regression, no network, no real keys
 npm run scan         # privacy and secret scan
 npm run test:live    # zero-cost live check, run manually
-node scripts/probe-live.mjs --calls   # real search / extract / llm calls, consumes a little quota
+node scripts/probe-live.mjs --calls   # real search / extract / llm / embed calls, consumes a little quota
 ```
 
 ## License
