@@ -1,0 +1,22 @@
+# 运行数据与本地密钥
+data/
+.env
+.env.*
+!.env.example
+logs/
+
+# 本地隐私词表，不想公开的名字与账号
+.privacy-words
+
+# 依赖与缓存
+node_modules/
+__pycache__/
+*.py[cod]
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.iml
+.vscode/

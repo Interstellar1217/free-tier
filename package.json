@@ -1,0 +1,28 @@
+{
+  "name": "free-tier",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency free-tier API quota pool: capability routing, automatic fallback, cooldowns and local accounting",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "free-tier": "./cli.mjs"
+  },
+  "files": [
+    "cli.mjs",
+    "registry.mjs",
+    "providers",
+    "docs",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node scripts/probe.mjs",
+    "test:live": "node scripts/probe-live.mjs",
+    "scan": "node scripts/privacy-scan.mjs"
+  },
+  "license": "MIT"
+}
