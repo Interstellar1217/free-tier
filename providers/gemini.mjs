@@ -1,4 +1,5 @@
 // Google AI Studio（Gemini）—— 免费档额度最大的一家，文本与看图都支持。
+import { parseJson } from './_http.mjs';
 export const meta = {
   id: 'gemini',
   label: 'Gemini (AI Studio)',
@@ -47,7 +48,7 @@ export async function call(action, input, ctx) {
     body: JSON.stringify(body),
   });
   if (resp.kind !== 'OK') throw Object.assign(new Error('gemini ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
-  const b = JSON.parse(resp.text);
+  const b = parseJson(resp);
   const text = (b.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
   return { cost: 1, text, model, usage: b.usageMetadata ?? null };
 }
@@ -67,7 +68,7 @@ async function embed(input, ctx) {
     body: JSON.stringify({ requests }),
   });
   if (resp.kind !== 'OK') throw Object.assign(new Error('gemini ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
-  const b = JSON.parse(resp.text);
+  const b = parseJson(resp);
   const vectors = (b.embeddings ?? []).map((e) => e.values ?? []);
   return { cost: 1, vectors, dimensions: vectors[0]?.length ?? 0, model, usage: null };
 }
@@ -77,6 +78,6 @@ export async function probe(key, ctx) {
   const resp = await ctx.request(BASE + '/models', { method: 'GET', headers: { 'x-goog-api-key': key || ctx.key } });
   if (resp.status === 400 || resp.status === 401 || resp.status === 403) return { ok: false, status: 'AUTH', error: 'key 无效或未启用' };
   if (resp.kind !== 'OK') return { ok: false, status: resp.kind, error: 'HTTP ' + resp.status };
-  const n = (JSON.parse(resp.text).models ?? []).length;
+  const n = (parseJson(resp).models ?? []).length;
   return { ok: true, status: 'OK', note: '可见模型 ' + n + ' 个' };
 }

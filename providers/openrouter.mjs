@@ -1,4 +1,5 @@
 // OpenRouter —— 聚合网关，`:free` 后缀模型不收钱。有 /key 端点，额度可远程读。
+import { parseJson } from './_http.mjs';
 export const meta = {
   id: 'openrouter',
   label: 'OpenRouter',
@@ -27,7 +28,7 @@ export async function call(action, input, ctx) {
       'content-type': 'application/json',
       authorization: 'Bearer ' + ctx.key,
       'HTTP-Referer': 'https://localhost',
-      'X-Title': 'free-tier',
+      'X-Title': 'glean',
     },
     body: JSON.stringify({
       model: String(input?.model ?? 'deepseek/deepseek-chat-v3-0324:free'),
@@ -36,7 +37,7 @@ export async function call(action, input, ctx) {
     }),
   });
   if (resp.kind !== 'OK') throw Object.assign(new Error('openrouter ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
-  const b = JSON.parse(resp.text);
+  const b = parseJson(resp);
   return { cost: 1, text: b.choices?.[0]?.message?.content ?? '', model: b.model ?? null, usage: b.usage ?? null };
 }
 
@@ -45,7 +46,7 @@ export async function probe(key, ctx) {
   const resp = await ctx.request(BASE + '/key', { method: 'GET', headers: { authorization: 'Bearer ' + (key || ctx.key) } });
   if (resp.status === 401) return { ok: false, status: 'AUTH', error: 'key 无效' };
   if (resp.kind !== 'OK') return { ok: false, status: resp.kind, error: 'HTTP ' + resp.status };
-  const d = JSON.parse(resp.text).data ?? {};
+  const d = parseJson(resp).data ?? {};
   return {
     ok: true,
     status: 'OK',

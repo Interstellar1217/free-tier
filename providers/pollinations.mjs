@@ -25,7 +25,7 @@ export async function call(action, input, ctx) {
   const headers = {};
   if (ctx.key !== '') headers.authorization = 'Bearer ' + ctx.key;
   const resp = await ctx.fetch('https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?' + qs.toString(), { method: 'GET', headers });
-  if (resp.status !== 200) throw Object.assign(new Error('pollinations HTTP ' + resp.status), { kind: resp.status >= 500 ? 'NET' : 'BAD', status: resp.status });
+  if (resp.status !== 200) throw Object.assign(new Error('pollinations HTTP ' + resp.status), { kind: resp.status === 429 ? 'RATE' : resp.status >= 500 ? 'NET' : 'BAD', status: resp.status });
   const buf = Buffer.from(await resp.arrayBuffer());
   if (buf.length < 1024) throw Object.assign(new Error('pollinations 返回内容过小，疑似限流页'), { kind: 'RATE' });
   const mime = resp.headers.get('content-type') ?? 'image/jpeg';

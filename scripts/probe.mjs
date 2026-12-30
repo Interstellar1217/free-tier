@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TMP = mkdtempSync(join(tmpdir(), 'free-tier-probe-'));
-process.env.FREE_TIER_HOME = TMP;
+const TMP = mkdtempSync(join(tmpdir(), 'glean-probe-'));
+process.env.GLEAN_HOME = TMP;
+delete process.env.FREE_TIER_HOME;
 for (const k of ['PROBE_TEST_KEY', 'FAKE_A_KEY', 'FAKE_B_KEY', 'FAKE_C_KEY', 'FAKE_P_KEY', 'RATE_A_KEY', 'RATE_B_KEY']) delete process.env[k];
 
 const reg = await import('../registry.mjs');
@@ -25,8 +26,9 @@ const ok = (name, cond, detail = '') => {
 const section = (title) => console.log('\n' + title);
 
 section('[1] 路径与数据目录');
-ok('数据目录跟随 FREE_TIER_HOME', DATA_DIR === TMP, DATA_DIR);
+ok('数据目录跟随 GLEAN_HOME', DATA_DIR === TMP, DATA_DIR);
 ok('.env 搜索列表含两条', Array.isArray(ENV_PATHS) && ENV_PATHS.length === 2 && ENV_PATHS[0].startsWith(TMP), ENV_PATHS.join(' | '));
+ok('仓库根 .env 指向仓库目录而非父目录', ENV_PATHS[1] === join(ROOT, '.env'), ENV_PATHS[1]);
 
 section('[2] 插件发现');
 const providers = await listProviders({ refresh: true });
@@ -77,6 +79,7 @@ ok('402 → QUOTA', classify(402) === 'QUOTA');
 ok('432 → QUOTA', classify(432) === 'QUOTA');
 ok('429 含 quota → QUOTA', classify(429, '{"error":"quota exceeded"}') === 'QUOTA');
 ok('429 普通限流 → RATE', classify(429, 'slow down') === 'RATE');
+ok('429 Rate limit exceeded → RATE 而非 QUOTA', classify(429, '{"error":"Rate limit exceeded: free-models-per-min"}') === 'RATE');
 ok('0 网络错误 → NET', classify(0) === 'NET');
 ok('503 → NET', classify(503) === 'NET');
 ok('422 → BAD', classify(422) === 'BAD');
@@ -272,6 +275,8 @@ process.env.RATE_B_KEY = 'rb';
   const two = await invoke('llm', { prompt: 'x' }, opts);
   ok('首次走最高优先级', one.ok === true && one.provider === 'rate-a');
   ok('分钟内第二次被本地限流拦下', two.ok === true && two.provider === 'rate-b' && two.attempts[0]?.provider === 'rate-a' && two.attempts[0]?.kind === 'RATE');
+  const rateState = JSON.parse(readFileSync(join(TMP, 'state.json'), 'utf8'));
+  ok('限流窗口落盘到 state.json', Array.isArray(rateState.rate?.['rate-a']) && rateState.rate['rate-a'].length === 1, JSON.stringify(rateState.rate ?? null));
 }
 
 section('[12] 无效插件与探测');

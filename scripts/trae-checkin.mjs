@@ -18,12 +18,9 @@
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { createHash, createDecipheriv } from 'node:crypto';
-import { join, dirname } from 'node:path';
-import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { DATA_DIR } from '../registry.mjs'; // 数据目录口径统一在 registry.mjs，不在脚本里重复拼
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DATA_DIR = String(process.env.FREE_TIER_HOME || '').trim() || join(homedir(), '.free-tier');
 const STATE_PATH = join(DATA_DIR, 'trae-checkin.json');
 
 const UG_API = process.env.TRAE_UG_API || 'https://api.trae.cn';

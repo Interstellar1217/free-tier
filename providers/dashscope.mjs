@@ -1,4 +1,5 @@
 // 阿里云百炼（DashScope）—— 国内直连，OpenAI 兼容接口。qwen-flash 单价极低，新账号有免费额度。
+import { parseJson } from './_http.mjs';
 export const meta = {
   id: 'dashscope',
   label: '百炼 Qwen',
@@ -42,7 +43,7 @@ export async function call(action, input, ctx) {
     }),
   });
   if (resp.kind !== 'OK') throw Object.assign(new Error('dashscope ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
-  const b = JSON.parse(resp.text);
+  const b = parseJson(resp);
   return { cost: 1, text: b.choices?.[0]?.message?.content ?? '', model: b.model ?? model, usage: b.usage ?? null };
 }
 
@@ -58,7 +59,7 @@ async function embed(input, ctx) {
     body: JSON.stringify(body),
   });
   if (resp.kind !== 'OK') throw Object.assign(new Error('dashscope ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
-  const b = JSON.parse(resp.text);
+  const b = parseJson(resp);
   const rows = [...(b.data ?? [])].sort((a, c) => (a.index ?? 0) - (c.index ?? 0));
   const vectors = rows.map((r) => r.embedding ?? []);
   return { cost: 1, vectors, dimensions: vectors[0]?.length ?? 0, model: b.model ?? model, usage: b.usage ?? null };
@@ -69,6 +70,6 @@ export async function probe(key, ctx) {
   const resp = await ctx.request(BASE + '/models', { method: 'GET', headers: { authorization: 'Bearer ' + (key || ctx.key) } });
   if (resp.status === 401 || resp.status === 403) return { ok: false, status: 'AUTH', error: 'key 无效' };
   if (resp.kind !== 'OK') return { ok: false, status: resp.kind, error: 'HTTP ' + resp.status };
-  const n = (JSON.parse(resp.text).data ?? []).length;
+  const n = (parseJson(resp).data ?? []).length;
   return { ok: true, status: 'OK', note: '国内直连，可见模型 ' + n + ' 个' };
 }

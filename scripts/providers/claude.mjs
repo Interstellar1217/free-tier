@@ -18,9 +18,13 @@ export const provider = makeCliProvider({
   id: 'claude',
   label: 'Anthropic Claude Code CLI',
   bin: BIN,
-  buildArgs(task) {
-    const args = ['-p', task.prompt, '--output-format', 'text'];
+  buildArgs() {
+    const args = ['-p', '--output-format', 'text'];
     if (process.env.CLAUDE_MODEL) args.push('--model', process.env.CLAUDE_MODEL);
     return args;
+  },
+  // claude 是 .cmd 包装脚本，prompt 走 stdin，不经 cmd.exe 拼参数
+  stdin(task) {
+    return String(task.prompt ?? '');
   },
 });

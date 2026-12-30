@@ -1,4 +1,5 @@
 // 智谱 GLM —— GLM-4-Flash 长期免费，国内直连。适合做「成本为零」的默认 LLM。
+import { parseJson } from './_http.mjs';
 export const meta = {
   id: 'zhipu',
   label: '智谱 GLM',
@@ -38,7 +39,7 @@ export async function call(action, input, ctx) {
     body: JSON.stringify({ model, messages, max_tokens: Math.max(1, Math.min(8192, Number(input?.maxTokens ?? 1024))) }),
   });
   if (resp.kind !== 'OK') throw Object.assign(new Error('zhipu ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
-  const b = JSON.parse(resp.text);
+  const b = parseJson(resp);
   return { cost: 1, text: b.choices?.[0]?.message?.content ?? '', model: b.model ?? model, usage: b.usage ?? null };
 }
 
@@ -52,7 +53,7 @@ async function embed(input, ctx) {
     body: JSON.stringify({ model, input: texts }),
   });
   if (resp.kind !== 'OK') throw Object.assign(new Error('zhipu ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
-  const b = JSON.parse(resp.text);
+  const b = parseJson(resp);
   const rows = [...(b.data ?? [])].sort((a, c) => (a.index ?? 0) - (c.index ?? 0));
   const vectors = rows.map((r) => r.embedding ?? []);
   return { cost: 1, vectors, dimensions: vectors[0]?.length ?? 0, model: b.model ?? model, usage: b.usage ?? null };

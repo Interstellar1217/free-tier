@@ -24,10 +24,14 @@ export function makeCliProvider(spec) {
     async run(task) {
       const started = Date.now();
       const args = spec.buildArgs(task);
+      // 经 cmd.exe 启动的 .cmd 适配器不能把任务文本当参数传：双引号会闭合 cmd 的引号域，
+      // & | > 会被当成命令分隔符执行。支持 stdin 的一律走 stdin 传 prompt。
+      const stdin = typeof spec.stdin === 'function' ? spec.stdin(task) : undefined;
       const r = await runCommand(spec.bin, args, {
         cwd: task.cwd,
         timeoutMs: task.timeoutMs,
         env: spec.env,
+        stdin,
       });
       const text = (r.out || '').trim();
       const ok = r.code === 0 && !r.timedOut;

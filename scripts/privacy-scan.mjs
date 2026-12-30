@@ -11,9 +11,13 @@
  * 退出码：0 = 干净，1 = 有命中。
  */
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { join, relative, dirname, sep } from 'node:path';
+import { join, relative, dirname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'venv', 'logs', '__pycache__', '.idea', '.vscode']);
@@ -22,6 +26,9 @@ const SELF = 'privacy-scan.mjs';
 
 const GENERIC_RULES = [
   { name: 'API key（sk-）', re: /\bsk-[A-Za-z0-9]{20,}\b/ },
+  { name: 'API key（gsk_）', re: /\bgsk_[A-Za-z0-9]{20,}\b/ },
+  { name: 'Google API key（AIza）', re: /\bAIza[0-9A-Za-z_-]{30,}\b/ },
+  { name: '智谱 key（id.secret）', re: /\b[0-9a-f]{32}\.[A-Za-z0-9]{16,}\b/ },
   { name: 'API key（tvly-）', re: /\btvly-[A-Za-z0-9]{16,}\b/ },
   { name: 'GitHub token', re: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
   { name: 'AWS key', re: /\bAKIA[0-9A-Z]{16}\b/ },
@@ -64,10 +71,26 @@ async function walk(dir, out) {
   }
 }
 
+// 优先用 git ls-files：扫已跟踪和未忽略的新文件，且能发现被误跟踪的 .env；不在 git 仓库里再退回目录遍历。
+async function trackedFiles() {
+  try {
+    const { stdout } = await execFileAsync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, maxBuffer: 16 * 1024 * 1024 });
+    return stdout.split('\0').filter((f) => f !== '' && basename(f) !== SELF).map((f) => join(ROOT, f));
+  } catch { return null; }
+}
+
 const words = await readWords();
 const files = [];
-await walk(ROOT, files);
 const hits = [];
+const tracked = await trackedFiles();
+if (tracked !== null) {
+  files.push(...tracked);
+  for (const f of tracked) {
+    if (basename(f) === '.env') hits.push({ file: relative(ROOT, f).split(sep).join('/'), line: 1, why: '被 git 跟踪的 .env', text: '' });
+  }
+} else {
+  await walk(ROOT, files);
+}
 for (const file of files) {
   const buf = await readFile(file);
   if (buf.includes(0)) continue; // 二进制

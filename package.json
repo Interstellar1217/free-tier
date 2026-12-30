@@ -1,14 +1,14 @@
 {
-  "name": "free-tier",
+  "name": "glean",
   "version": "0.1.0",
   "private": true,
-  "description": "Zero-dependency free-tier API quota pool: capability routing, automatic fallback, cooldowns and local accounting",
+  "description": "Glean: zero-dependency free-tier API quota pool with capability routing, fallback, cooldowns and local accounting",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "bin": {
-    "free-tier": "./cli.mjs"
+    "glean": "./cli.mjs"
   },
   "files": [
     "cli.mjs",

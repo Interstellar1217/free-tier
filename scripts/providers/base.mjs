@@ -24,8 +24,9 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // 起一个子进程跑完，收集 stdout/stderr，带超时强杀。
-// stdio 里 stdin 必须是 ignore：否则 claude -p 之类会等 3 秒探测输入。
-export function runCommand(cmd, args, { cwd, timeoutMs = 600000, env, shell } = {}) {
+// 没传 stdin 时 stdio.stdin 为 ignore：否则 claude -p 之类会等 3 秒探测输入；
+// 传了 stdin 就走管道写入后关闭，避免把任务文本拼进 cmd.exe 命令行。
+export function runCommand(cmd, args, { cwd, timeoutMs = 600000, env, shell, stdin } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let child;
@@ -40,18 +41,26 @@ export function runCommand(cmd, args, { cwd, timeoutMs = 600000, env, shell } = 
         cwd: cwd || undefined,
         shell: shell ?? false,
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
         env: { ...process.env, ...env },
       });
     } catch (e) {
       resolve({ code: -1, out: '', err: String(e?.message || e), ms: Date.now() - started });
       return;
     }
+    if (stdin !== undefined && child.stdin) {
+      child.stdin.on('error', () => { /* 子进程提前退出导致的 EPIPE 忽略 */ });
+      child.stdin.end(stdin);
+    }
     let out = '';
     let err = '';
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
+      // Windows 上 cmd.exe 被杀不会带走孙进程，用 taskkill /T 把整棵进程树一起结束
+      if (process.platform === 'win32' && child.pid) {
+        try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); return; } catch { /* 退回 kill */ }
+      }
       try { child.kill('SIGKILL'); } catch { /* 忽略 */ }
     }, timeoutMs);
     child.stdout.on('data', (d) => { out += d.toString(); });

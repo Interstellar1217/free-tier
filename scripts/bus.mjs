@@ -14,7 +14,7 @@
 //
 // 核心命令：投递、领取、回执、列表、清理。
 
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, existsSync, rmSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR } from '../registry.mjs';
 
@@ -28,7 +28,7 @@ const MANUAL_DIR = join(HOME, 'manual');
 
 export function ensureDirs() {
   for (const d of [TASKS_DIR, RESULTS_DIR, LOGS_DIR, MANUAL_DIR]) {
-    try { mkdirSync(d, { recursive: true }); } catch { /* 见 free-tier 文件头第 3 条：记账失败不影响业务 */ }
+    try { mkdirSync(d, { recursive: true }); } catch { /* 见 registry.mjs 文件头第 3 条：记账失败不影响业务 */ }
   }
 }
 
@@ -51,7 +51,9 @@ function newId() {
 function writeJson(dir, id, obj) {
   ensureDirs();
   const p = join(dir, id + '.json');
-  writeFileSync(p, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+  const tmp = p + '.' + process.pid + '.tmp';
+  writeFileSync(tmp, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+  renameSync(tmp, p); // 原子替换，进程被杀不会留下半截任务单
   return p;
 }
 function readJson(dir, id) {
@@ -104,17 +106,34 @@ export function getTask(id) {
   return readJson(TASKS_DIR, id);
 }
 
-// 领取：把 pending 改成 running，并记下执行器身份，避免两个进程抢同一个任务。
+// 领取：把 pending 改成 running，并记下执行器身份。
+// 互斥用任务目录里的 <id>.lock 文件（open 'wx' 原子创建）：两个 run 同时抢同一单时只有一个能拿到锁。
 export function claimTask(id, by = 'unknown') {
-  const t = getTask(id);
-  if (!t) throw new Error('任务不存在: ' + id);
-  if (t.status !== 'pending') throw new Error(`任务状态不是 pending（当前 ${t.status}）`);
-  t.status = 'running';
-  t.claimedBy = by;
-  t.claimedAt = now();
-  t.updatedAt = now();
-  writeJson(TASKS_DIR, id, t);
-  return t;
+  ensureDirs();
+  const lock = join(TASKS_DIR, id + '.lock');
+  let fd;
+  try { fd = openSync(lock, 'wx'); } catch { throw new Error('任务正被其他进程领取: ' + id); }
+  try {
+    const t = getTask(id);
+    if (!t) throw new Error('任务不存在: ' + id);
+    if (t.status !== 'pending') throw new Error(`任务状态不是 pending（当前 ${t.status}）`);
+    t.status = 'running';
+    t.claimedBy = by;
+    t.claimedAt = now();
+    t.updatedAt = now();
+    writeJson(TASKS_DIR, id, t);
+    return t;
+  } finally {
+    try { closeSync(fd); } catch { /* 忽略 */ }
+    try { unlinkSync(lock); } catch { /* 忽略 */ }
+  }
+}
+
+// 下一单待执行：priority 大的先跑，同优先级按投递时间先后。
+export function nextPending() {
+  const list = listTasks({ status: 'pending', limit: 500 });
+  list.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)));
+  return list[0] ?? null;
 }
 
 export function updateTask(id, patch = {}) {
@@ -130,6 +149,7 @@ export function updateTask(id, patch = {}) {
 export function submitResult(taskId, result = {}) {
   const t = getTask(taskId);
   if (!t) throw new Error('任务不存在: ' + taskId);
+  if (t.status === 'done' || t.status === 'failed') throw new Error(`任务已终结（${t.status}），不再接收回执: ` + taskId);
   const ok = result.ok !== false;
   const res = {
     version: 1,
@@ -181,5 +201,13 @@ export function purgeTasks({ status = ['done', 'failed', 'cancelled'], ttlMs = 7
 }
 
 function rmSyncQuiet(p) { try { rmSync(p, { force: true }); } catch { /* 忽略 */ } }
+
+// 执行器原始输出落到 logs/<id>.log，便于事后复盘；空内容不写文件。
+export function writeLog(id, text) {
+  if (typeof text !== 'string' || text.trim() === '') return null;
+  ensureDirs();
+  const p = join(LOGS_DIR, id + '.log');
+  try { writeFileSync(p, text, 'utf8'); return p; } catch { return null; }
+}
 
 export const PATHS = { HOME, TASKS_DIR, RESULTS_DIR, LOGS_DIR, MANUAL_DIR };

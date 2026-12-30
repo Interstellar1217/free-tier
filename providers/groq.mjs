@@ -1,4 +1,5 @@
 // Groq —— 免费档 LLM，推理极快（LPU）。免费额度靠速率限制而非月度 credit。
+import { parseJson } from './_http.mjs';
 export const meta = {
   id: 'groq',
   label: 'Groq',
@@ -35,7 +36,7 @@ export async function call(action, input, ctx) {
     const err = Object.assign(new Error('groq ' + resp.status + ' ' + resp.text.slice(0, 200)), { kind: resp.kind, status: resp.status });
     throw err;
   }
-  const body = JSON.parse(resp.text);
+  const body = parseJson(resp);
   return {
     cost: 1,
     text: body.choices?.[0]?.message?.content ?? '',
@@ -49,6 +50,6 @@ export async function probe(key, ctx) {
   const resp = await ctx.request(BASE + '/models', { method: 'GET', headers: { authorization: 'Bearer ' + (key || ctx.key) } });
   if (resp.status === 401) return { ok: false, status: 'AUTH', error: 'key 无效' };
   if (resp.kind !== 'OK') return { ok: false, status: resp.kind, error: 'HTTP ' + resp.status };
-  const n = (JSON.parse(resp.text).data ?? []).length;
+  const n = (parseJson(resp).data ?? []).length;
   return { ok: true, status: 'OK', note: '可用模型 ' + n + ' 个' };
 }

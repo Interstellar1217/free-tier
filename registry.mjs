@@ -10,22 +10,23 @@
 //   capability: search | extract | llm | vision | image | embed
 // 统一返回：{ ok, provider, action, data, attempts[], ms }
 
-import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PROVIDERS_DIR = join(HERE, 'providers');
-const ROOT = dirname(HERE);
-export const DATA_DIR = String(process.env.FREE_TIER_HOME || '').trim() || join(homedir(), '.free-tier');
+const ROOT = HERE; // registry.mjs 就在仓库根，仓库根 .env 即同目录 .env（原先 dirname(HERE) 指到了仓库的父目录）
+// 数据目录：GLEAN_HOME 优先，其次兼容旧的 FREE_TIER_HOME；默认目录保持 ~/.free-tier，避免已存数据与密钥失联。
+export const DATA_DIR = String(process.env.GLEAN_HOME || process.env.FREE_TIER_HOME || '').trim() || join(homedir(), '.free-tier');
 const USAGE_PATH = join(DATA_DIR, 'usage.json');
 const STATE_PATH = join(DATA_DIR, 'state.json');
 const QUOTA_CACHE = join(DATA_DIR, 'quota-cache.json');
 
 export const CAPABILITIES = ['search', 'extract', 'llm', 'vision', 'image', 'embed'];
 
-// 密钥解析顺序：进程环境变量 → <FREE_TIER_HOME>/.env → 仓库根 .env。
+// 密钥解析顺序：进程环境变量 → <GLEAN_HOME>/.env → 仓库根 .env。
 // 后面的文件覆盖前面的文件，所以仓库根 .env 优先级最高；进程环境变量永远最先。
 export const ENV_PATHS = [join(DATA_DIR, '.env'), join(ROOT, '.env')];
 
@@ -64,6 +65,7 @@ export async function listProviders({ refresh = false, dir = DEFAULT_PROVIDERS_D
   const custom = dir !== DEFAULT_PROVIDERS_DIR;
   if (!custom && providerCache !== null && !refresh) return providerCache;
   const list = [];
+  const seen = new Map();
   let files = [];
   try { files = readdirSync(dir).filter((f) => f.endsWith('.mjs') && !f.startsWith('_')); } catch { return []; }
   for (const file of files.sort()) {
@@ -78,6 +80,11 @@ export async function listProviders({ refresh = false, dir = DEFAULT_PROVIDERS_D
         list.push({ id: meta.id, file, invalid: 'meta.capabilities 为空' });
         continue;
       }
+      if (seen.has(meta.id)) {
+        list.push({ id: meta.id, file, invalid: '重复的 meta.id，已被 ' + seen.get(meta.id) + ' 占用' });
+        continue;
+      }
+      seen.set(meta.id, file);
       list.push({ ...meta, file, call: mod.call, probe: mod.probe, remoteQuota: mod.quota, keyPresent: resolveKey(meta) !== '' });
     } catch (error) {
       list.push({ id: basename(file, '.mjs'), file, invalid: String(error?.message ?? error) });
@@ -93,16 +100,38 @@ export function monthKey(date = new Date()) {
   return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
 }
 function readJson(path, fallback) {
-  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return fallback; }
+  let raw;
+  try { raw = readFileSync(path, 'utf8'); } catch { return fallback; }
+  try {
+    const value = JSON.parse(raw);
+    if (value === null || typeof value !== 'object') throw new Error('not an object');
+    return value;
+  } catch {
+    // 损坏的文件留一份 .corrupt-<时间戳> 备份再退回默认值，避免下一次写盘把证据覆盖掉
+    try { renameSync(path, path + '.corrupt-' + Date.now()); } catch { /* 忽略 */ }
+    return fallback;
+  }
 }
 function writeJson(path, value) {
   try {
     mkdirSync(DATA_DIR, { recursive: true });
-    writeFileSync(path, JSON.stringify(value, null, 2) + '\n', 'utf8');
+    const tmp = path + '.' + process.pid + '.tmp';
+    writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8');
+    renameSync(tmp, path); // 先写临时文件再原子替换，半截写入不会留下坏 JSON
   } catch { /* 见文件头第 3 条 */ }
 }
-export function readUsage() { return readJson(USAGE_PATH, { version: 1, months: {} }); }
-export function readState() { return readJson(STATE_PATH, { version: 1, cooldowns: {}, auth: {} }); }
+export function readUsage() {
+  const u = readJson(USAGE_PATH, null);
+  return u !== null && typeof u.months === 'object' && u.months !== null ? u : { version: 1, months: {} };
+}
+export function readState() {
+  const s = readJson(STATE_PATH, null) ?? {};
+  s.version ??= 1;
+  if (typeof s.cooldowns !== 'object' || s.cooldowns === null) s.cooldowns = {};
+  if (typeof s.auth !== 'object' || s.auth === null) s.auth = {};
+  if (typeof s.rate !== 'object' || s.rate === null) s.rate = {};
+  return s;
+}
 
 export function usageOf(id, month = monthKey()) {
   const bucket = readUsage().months[month]?.[id];
@@ -114,6 +143,7 @@ function record(id, { ok, cost = 0, ms = 0, error = null, action = null }) {
   usage.version = 1;
   usage.months[month] ??= {};
   const row = usage.months[month][id] ??= { calls: 0, cost: 0, errors: 0, lastAt: null, byAction: {} };
+  row.byAction ??= {};
   row.calls += 1;
   row.cost += Number.isFinite(cost) ? cost : 0;
   if (!ok) row.errors += 1;
@@ -122,7 +152,10 @@ function record(id, { ok, cost = 0, ms = 0, error = null, action = null }) {
   writeJson(USAGE_PATH, usage);
   if (!ok) return;
   const state = readState();
-  if (state.cooldowns?.[id] !== undefined) { delete state.cooldowns[id]; writeJson(STATE_PATH, state); }
+  let dirty = false;
+  if (state.cooldowns[id] !== undefined) { delete state.cooldowns[id]; dirty = true; }
+  if (state.auth[id] !== undefined) { delete state.auth[id]; dirty = true; } // 恢复成功后不再显示 key 失效
+  if (dirty) writeJson(STATE_PATH, state);
 }
 
 // ── 额度：本地记账只是估算，能读到官方 /usage 的就以远程为准（带 30 分钟缓存） ──
@@ -166,7 +199,11 @@ export function quotaOf(meta, remote = null) {
 export function classify(status, body = '') {
   if (status === 401 || status === 403) return 'AUTH';
   if (status === 402 || status === 432) return 'QUOTA';
-  if (status === 429) return /quota|exceed|credit|balance/i.test(body) ? 'QUOTA' : 'RATE';
+  if (status === 429) {
+    // OpenRouter/Groq 的限流原文是 "Rate limit exceeded"，要先匹配限流措辞，否则会被当成额度耗尽冷却 1 小时
+    if (/rate.?limit|too many|per.?min|rpm|retry/i.test(body)) return 'RATE';
+    return /quota|credit|balance|exceed/i.test(body) ? 'QUOTA' : 'RATE';
+  }
   if (status === 0) return 'NET';
   if (status >= 500) return 'NET';
   if (status >= 400) return 'BAD';
@@ -184,7 +221,8 @@ function netError(error) {
 }
 
 function makeCtx(meta, key, opts) {
-  const timeoutMs = Number.isFinite(opts.timeoutMs) ? opts.timeoutMs : (meta.limits?.timeoutMs ?? 20000);
+  const cap = meta.limits?.timeoutMs ?? 20000;
+  const timeoutMs = Number.isFinite(opts.timeoutMs) ? Math.min(opts.timeoutMs, cap) : cap;
   const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch;
   return {
     key,
@@ -204,20 +242,26 @@ function makeCtx(meta, key, opts) {
   };
 }
 
-// ── 限流：内存滑动窗口，进程重启即清。够用，不引依赖 ──
-const hitLog = new Map();
+// ── 限流：滑动窗口落盘在 state.json 的 rate 字段，跨进程/重启共享 ──
+// 只保留最近 60 秒内的时间戳，文件不会随调用增长；写盘失败按文件头第 3 条吞掉。
 function rateOk(meta) {
   const rpm = meta.limits?.rpm;
   if (!Number.isFinite(rpm) || rpm <= 0) return true;
   const now = Date.now();
-  const log = (hitLog.get(meta.id) ?? []).filter((t) => now - t < 60000);
-  if (log.length >= rpm) { hitLog.set(meta.id, log); return false; }
+  const state = readState();
+  state.rate ??= {};
+  const log = (state.rate[meta.id] ?? []).filter((t) => t <= now && now - t < 60000); // 未来时间戳来自时钟回拨，直接丢弃
+  if (log.length >= rpm) {
+    if (state.rate[meta.id]?.length !== log.length) { state.rate[meta.id] = log; writeJson(STATE_PATH, state); }
+    return false;
+  }
   log.push(now);
-  hitLog.set(meta.id, log);
+  state.rate[meta.id] = log;
+  writeJson(STATE_PATH, state);
   return true;
 }
 
-// ── 选路：可用 → 未冷却 → 额度比例 → 优先级 → 历史成功率 ──
+// ── 选路：可用 → 未冷却 → priority 档位优先，同档内再比历史成功率与额度比例 ──
 function candidates(capability, opts) {
   return (opts._providers ?? [])
     .filter((p) => p.invalid === undefined && p.capabilities.includes(capability))
@@ -263,14 +307,13 @@ export async function invoke(capability, input, opts = {}) {
     const key = resolveKey(p);
     const ctx = makeCtx(p, key, opts);
     const started = Date.now();
+    let data;
     try {
-      const data = await p.call(opts.action ?? capability, input, ctx);
-      record(p.id, { ok: true, cost: Number(data?.cost ?? p.cost?.[opts.action ?? capability] ?? 1), ms: Date.now() - started, action: opts.action ?? capability });
-      return { ok: true, capability, provider: p.id, action: opts.action ?? capability, data, ms: Date.now() - started, attempts };
+      data = await p.call(opts.action ?? capability, input, ctx);
     } catch (error) {
       const kind = error?.kind ?? 'UNKNOWN';
       const status = error?.status ?? 0;
-      record(p.id, { ok: false, ms: Date.now() - started, error: String(error?.message ?? error), action: opts.action ?? capability });
+      try { record(p.id, { ok: false, ms: Date.now() - started, error: String(error?.message ?? error), action: opts.action ?? capability }); } catch { /* 记账失败不影响降级 */ }
       if (ACTIONABLE.has(kind) || kind === 'RATE') {
         const state = readState();
         state.cooldowns ??= {};
@@ -280,7 +323,11 @@ export async function invoke(capability, input, opts = {}) {
         writeJson(STATE_PATH, state);
       }
       attempts.push({ provider: p.id, status, kind, error: String(error?.message ?? error) });
+      continue;
     }
+    // 记账放在 try 之外：账本写坏了不能把成功调用当成失败再降级一次
+    try { record(p.id, { ok: true, cost: Number(data?.cost ?? p.cost?.[opts.action ?? capability] ?? 1), ms: Date.now() - started, action: opts.action ?? capability }); } catch { /* 同上 */ }
+    return { ok: true, capability, provider: p.id, action: opts.action ?? capability, data, ms: Date.now() - started, attempts };
   }
   return { ok: false, capability, error: '全部候选失败', attempts };
 }
@@ -297,7 +344,7 @@ export async function probeProvider(id, opts = {}) {
   const started = Date.now();
   try {
     const out = typeof p.probe === 'function' ? await p.probe(key, ctx) : { ok: true, note: '无 probe 实现，仅校验 key 存在' };
-    return { id: p.id, ...out, ms: Date.now() - started, keyTail: key === '' ? '' : '…' + key.slice(-4) };
+    return { id: p.id, ...out, ms: Date.now() - started };
   } catch (error) {
     return { id: p.id, ok: false, status: error?.kind ?? 'ERR', error: String(error?.message ?? error), ms: Date.now() - started };
   }

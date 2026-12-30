@@ -1,5 +1,6 @@
 // Tavily —— 搜索与正文抽取，免费档 1000 credits / 月。
 // /usage 端点可零成本读取真实剩余额度，所以这家用远程额度，不靠本地记账。
+import { parseJson } from './_http.mjs';
 export const meta = {
   id: 'tavily',
   label: 'Tavily',
@@ -34,7 +35,7 @@ export async function call(action, input, ctx) {
       }),
     });
     if (resp.kind !== 'OK') throw Object.assign(new Error('tavily ' + resp.status + ' ' + resp.text.slice(0, 160)), { kind: resp.kind, status: resp.status });
-    const body = JSON.parse(resp.text);
+    const body = parseJson(resp);
     return {
       cost: depth === 'advanced' ? 2 : 1,
       sources: (body.results ?? []).map((r) => ({ url: r.url, title: r.title, snippet: String(r.content ?? '').slice(0, 500), score: r.score })),
@@ -50,7 +51,7 @@ export async function call(action, input, ctx) {
       body: JSON.stringify({ urls: urls.slice(0, 5), format: 'markdown' }),
     });
     if (resp.kind !== 'OK') throw Object.assign(new Error('tavily ' + resp.status + ' ' + resp.text.slice(0, 160)), { kind: resp.kind, status: resp.status });
-    const body = JSON.parse(resp.text);
+    const body = parseJson(resp);
     const pages = (body.results ?? []).map((r) => ({ url: r.url, title: r.title ?? '', text: r.raw_content ?? '' }));
     return { cost: Math.ceil(pages.length / 5) || 1, pages, failed: body.failed_results ?? [] };
   }
@@ -62,7 +63,7 @@ export async function probe(key, ctx) {
   const resp = await ctx.request(BASE + '/usage', { method: 'GET', headers: { authorization: 'Bearer ' + (key || ctx.key) } });
   if (resp.status === 401 || resp.status === 403) return { ok: false, status: 'AUTH', error: 'key 无效或已撤销' };
   if (resp.kind !== 'OK') return { ok: false, status: resp.kind, error: resp.text.slice(0, 160) };
-  const b = JSON.parse(resp.text);
+  const b = parseJson(resp);
   const plan = b.account ?? {};
   return {
     ok: true,

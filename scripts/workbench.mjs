@@ -15,7 +15,7 @@
 //
 // 退出码：0 成功 / 1 失败。
 
-import { submitTask, listTasks, getTask, claimTask, submitResult, getResult, review, PATHS } from './bus.mjs';
+import { submitTask, listTasks, getTask, nextPending, claimTask, submitResult, getResult, review, writeLog, purgeTasks, PATHS } from './bus.mjs';
 import { pickProvider, listAvailable } from './runners.mjs';
 
 const argv = process.argv.slice(2);
@@ -48,7 +48,7 @@ async function main() {
   switch (cmd) {
     case 'submit': {
       const prompt = positional(1).join(' ').trim();
-      if (!prompt) throw new Error('用法: submit "<任务>" [--ide cursor|codex|claude] [--cwd ...] [--kind ...]');
+      if (!prompt) throw new Error('用法: submit "<任务>" [--ide cursor|codex|claude|llm] [--cwd ...] [--kind ...]');
       const ide = flagValue('--ide', 'cursor').toLowerCase();
       // 投递阶段就校验执行器存在，不等到 run 才失败。
       const providers = await listAvailable();
@@ -77,21 +77,34 @@ async function main() {
     }
     case 'run': {
       const id = positional(1)[0];
-      let t = id ? getTask(id) : listTasks({ status: 'pending', limit: 1 })[0];
-      if (!t) { console.log('（没有 pending 任务）'); return 0; }
-      t = claimTask(t.id, process.env.WORKBENCH_ACTOR || 'workbench-run');
+      const target = id ? getTask(id) : nextPending();
+      if (!target) { console.log('（没有 pending 任务）'); return 0; }
+      let t;
+      try { t = claimTask(target.id, process.env.WORKBENCH_ACTOR || 'workbench-run'); }
+      catch (e) { console.error('[FAIL] ' + (e?.message ?? e)); return 1; }
       console.log(`执行 ${t.id}  →  ${t.ide}`);
-      const provider = await pickProvider(t);
       let res;
       try {
+        // pickProvider 也放进 try：未知执行器或执行器抛错都要落失败回执，不能让任务停在 running
+        const provider = await pickProvider(t);
         res = await provider.run(t);
       } catch (e) {
-        // 执行器抛错或被超时强杀：任务不能永远停在 running，要落一条失败回执。
         res = { ok: false, summary: '执行器异常：' + String(e?.message || e), executedBy: t.ide, error: String(e?.message || e) };
       }
+      if (res?.awaiting === true) {
+        // 人工执行器：执行单已生成，任务保持 running，等 `result <id>` 回执再终结
+        console.log(`[WAIT] ${t.id}  等待人工执行：${res.summary}`);
+        return 0;
+      }
+      writeLog(t.id, res?.rawLog);
       const saved = submitResult(t.id, res);
       console.log(saved.ok ? `[OK] ${saved.executedBy} · ${saved.ms ?? '-'}ms\n${saved.summary}` : `[FAIL] ${saved.error}`);
       return saved.ok ? 0 : 1;
+    }
+    case 'purge': {
+      const removed = purgeTasks({ ttlMs: Number(flagValue('--ttl-days', 7)) * 24 * 3600 * 1000 });
+      console.log(removed.length === 0 ? '（没有可清理的任务）' : `已清理 ${removed.length} 个任务单：${removed.join(', ')}`);
+      return 0;
     }
     case 'result': {
       const id = positional(1)[0] ?? flagValue('--task');
@@ -132,12 +145,13 @@ async function main() {
     default: {
       console.log(`workbench —— 本机工作台任务总线（任何 IDE 都能当主控）
 
-  submit "<任务>" [--ide cursor|codex|claude] [--cwd 路径]
+  submit "<任务>" [--ide cursor|codex|claude|llm] [--cwd 路径]
   list [--status pending|running|done|failed]
   run [<id>]
   result <id> "<摘要>"
   show <id>
   review <id>
+  purge [--ttl-days 7]
   providers
   json
 
